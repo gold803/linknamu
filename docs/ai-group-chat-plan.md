@@ -387,3 +387,18 @@ settings   { _id: "global", maxAiTurns: 6, maxApiCalls: 14, maxConsecutiveSameAg
 - Anthropic 가격: https://platform.claude.com/docs/en/about-claude/pricing
 - Meta Model API: https://dev.meta.ai/products/meta-model-api
 - (제3자, 교차 확인용) https://www.layer3labs.io/guides/meta-model-api-guide · https://foundrysoft.co/blog/meta-model-api-muse-spark-getting-started · https://skills-hub.ai/blog/meta-muse-spark-1-1-model-api-preview-2026 · https://www.unite.ai/meta-opens-muse-realtime-voice-to-developers-through-model-api/
+
+---
+
+## 16. 사용자 결정 반영 (2026-12-18)
+- 위치: 저장소 내 새 폴더 `ai-chat/` (경로 공백 문제로 하이픈 사용, 표시 이름 "AI Chat")
+- Muse: Meta Muse (Meta Model API) 확정. base URL·모델 ID는 사용자가 콘솔에서 확인 후 입력
+- 모델: ChatGPT = `gpt-6.1-sol` (OpenAI 문서 확인), Claude = `claude-sonnet-5-5`
+- 월 예산: $20. 가격 미확인 모델은 **경고만** (차단하지 않음) — Phase 4에서 구현
+- 라우터 모델·접근 비밀번호: 미정 → 기본 Claude Haiku, 비밀번호는 환경변수 설정 시 활성
+
+## 17. 진행 상황
+- [x] Phase 2 기본 시스템 — 채팅 UI, 저장소(MongoDB/메모리), 어댑터 3종 + Mock, 접근 보호
+- [x] Phase 3 대화 시스템 — 멘션, 라우터, 판단 헤더, 가드레일, 맥락·요약 (Mock 테스트 30개 통과)
+- [ ] Phase 4 비용 관리 — 가격 설정, 비용 계산, 월 예산 $20, 설정·사용량 화면
+- [ ] Phase 5 검증 — 실제 API 소량 테스트 (사용자 승인 후)

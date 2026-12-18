@@ -1,0 +1,14 @@
+/node_modules
+/.next/
+/out/
+/build
+/coverage
+.DS_Store
+*.pem
+npm-debug.log*
+# 환경 변수 — 절대 커밋하지 않음
+.env
+.env*.local
+.vercel
+*.tsbuildinfo
+next-env.d.ts
