@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { monthSpend } from "@/lib/billing/report";
 import { parseMentions } from "@/lib/orchestrator/mentions";
 import { getStore } from "@/lib/store";
 import { cleanText, isObjectIdHex, MAX_MESSAGE_CHARS, readJson } from "@/lib/validate";
@@ -14,6 +15,18 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const store = getStore();
   const room = await store.getRoom(params.id);
   if (!room) return NextResponse.json({ error: "대화방이 없습니다" }, { status: 404 });
+
+  // 예산을 이미 다 쓴 경우 대화를 시작하지 않음 (서버에서 검증)
+  const settings = await store.getSettings();
+  if (settings.monthlyBudgetUsd != null) {
+    const spent = await monthSpend(store);
+    if (spent >= settings.monthlyBudgetUsd) {
+      return NextResponse.json(
+        { error: `이번 달 예산($${settings.monthlyBudgetUsd})을 모두 사용했습니다. 설정에서 예산을 조정하세요.` },
+        { status: 402 },
+      );
+    }
+  }
 
   // 사용자 개입: 진행 중인 AI 대화는 중단
   await store.abortRunsInRoom(room.id);

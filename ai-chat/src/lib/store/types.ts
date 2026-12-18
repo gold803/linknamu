@@ -1,4 +1,4 @@
-import type { Message, Room, Run, Settings, UsageRecord } from "../types";
+import type { Message, PriceEntry, Room, Run, Settings, UsageRecord } from "../types";
 
 /** 저장소 추상화 — MongoDB 구현과 메모리 구현(개발·테스트용) */
 export interface Store {
@@ -23,4 +23,12 @@ export interface Store {
 
   addUsage(u: Omit<UsageRecord, "id">): Promise<void>;
   getSettings(): Promise<Settings>;
+  saveSettings(patch: Partial<Settings>): Promise<Settings>;
+
+  /** [from, to) 기간의 사용 기록 (ISO 문자열) */
+  listUsage(from: string, to: string): Promise<UsageRecord[]>;
+  listRuns(from: string, to: string): Promise<Run[]>;
+
+  listPrices(): Promise<PriceEntry[]>;
+  upsertPrice(p: PriceEntry): Promise<void>;
 }

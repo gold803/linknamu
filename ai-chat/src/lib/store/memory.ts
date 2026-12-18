@@ -1,5 +1,5 @@
 import { ObjectId } from "mongodb";
-import type { Message, Room, Run, Settings, UsageRecord } from "../types";
+import type { Message, PriceEntry, Room, Run, Settings, UsageRecord } from "../types";
 import { DEFAULT_SETTINGS } from "../types";
 import type { Store } from "./types";
 
@@ -14,6 +14,7 @@ export class MemoryStore implements Store {
   runs = new Map<string, Run>();
   usage: UsageRecord[] = [];
   settings: Settings = { ...DEFAULT_SETTINGS };
+  prices: PriceEntry[] = [];
 
   async listRooms() {
     return [...this.rooms.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(clone);
@@ -80,5 +81,23 @@ export class MemoryStore implements Store {
   }
   async getSettings() {
     return { ...this.settings };
+  }
+  async saveSettings(patch: Partial<Settings>) {
+    this.settings = { ...this.settings, ...clone(patch) };
+    return { ...this.settings };
+  }
+  async listUsage(from: string, to: string) {
+    return this.usage.filter((u) => u.createdAt >= from && u.createdAt < to).map(clone);
+  }
+  async listRuns(from: string, to: string) {
+    return [...this.runs.values()].filter((r) => r.createdAt >= from && r.createdAt < to).map(clone);
+  }
+  async listPrices() {
+    return this.prices.map(clone);
+  }
+  async upsertPrice(p: PriceEntry) {
+    const i = this.prices.findIndex((x) => x.provider === p.provider && x.model === p.model);
+    if (i >= 0) this.prices[i] = clone(p);
+    else this.prices.push(clone(p));
   }
 }

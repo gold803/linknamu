@@ -5,17 +5,21 @@ import { readSSE } from "@/lib/client/sse";
 import type { StepEvent } from "@/lib/orchestrator/engine";
 import type { AgentId, AgentPublic, Message } from "@/lib/types";
 import Avatar from "./Avatar";
+import BudgetMeter from "./BudgetMeter";
+import SettingsDialog from "./SettingsDialog";
 import Composer from "./Composer";
 import MessageItem from "./MessageItem";
 import TypingIndicator from "./TypingIndicator";
 
 type RoomSummary = { id: string; title: string; updatedAt: string };
 type Notice = { id: string; text: string; tone: "info" | "error"; afterId?: string };
+type Budget = { spentUsd: number; limitUsd: number | null; level: "none" | "ok" | "warn" | "over" };
 type Draft = { agent: AgentId; text: string; createdAt: string } | null;
 
 const END_TEXT: Record<string, string> = {
   max_turns: "AI 대화 횟수 한도에 도달해 대화를 멈췄어요.",
   max_api_calls: "API 호출 한도에 도달해 대화를 멈췄어요.",
+  budget_exceeded: "월 예산 한도로 대화를 멈췄어요. 설정에서 예산을 확인하세요.",
   duplicate: "비슷한 내용이 반복되어 대화를 정리했어요.",
   no_agents: "사용 가능한 AI가 없어요. API 키 설정을 확인하세요.",
 };
@@ -42,6 +46,8 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 export default function ChatApp() {
   const [agents, setAgents] = useState<AgentPublic[]>([]);
   const [storage, setStorage] = useState<string>("");
+  const [budget, setBudget] = useState<Budget | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -59,24 +65,30 @@ export default function ChatApp() {
   lastIdRef.current = messages[messages.length - 1]?.id;
 
   const notify = useCallback((text: string, tone: Notice["tone"] = "info") => {
-    setNotices((n) => [...n, { id: crypto.randomUUID(), text, tone, afterId: lastIdRef.current }]);
+    // 같은 경고가 연달아 쌓이지 않도록
+    setNotices((n) => (n.some((x) => x.text === text && x.afterId === lastIdRef.current) ? n : [...n, { id: crypto.randomUUID(), text, tone, afterId: lastIdRef.current }]));
   }, []);
 
-  // ── 초기 로딩
-  useEffect(() => {
-    api<{ agents: AgentPublic[]; storage: string }>("/api/agents")
+  const loadAgents = useCallback(() => {
+    api<{ agents: AgentPublic[]; storage: string; budget: Budget }>("/api/agents")
       .then((d) => {
         setAgents(d.agents);
         setStorage(d.storage);
+        setBudget(d.budget);
       })
       .catch((e) => notify((e as Error).message, "error"));
+  }, [notify]);
+
+  // ── 초기 로딩
+  useEffect(() => {
+    loadAgents();
     api<{ rooms: RoomSummary[] }>("/api/rooms")
       .then((d) => {
         setRooms(d.rooms);
         if (d.rooms[0]) setRoomId(d.rooms[0].id);
       })
       .catch((e) => notify((e as Error).message, "error"));
-  }, [notify]);
+  }, [notify, loadAgents]);
 
   // ── 방 전환 시 메시지 불러오기
   useEffect(() => {
@@ -199,6 +211,9 @@ export default function ChatApp() {
               setDraft(null);
               setStatus(null);
               break;
+            case "warning":
+              notify(`⚠ ${ev.message}`);
+              break;
             case "error":
               setDraft(null);
               notify(ev.agent ? `${agents.find((a) => a.id === ev.agent)?.name ?? ev.agent}: ${ev.message}` : ev.message, "error");
@@ -215,6 +230,7 @@ export default function ChatApp() {
     } catch (e) {
       if ((e as Error).name !== "AbortError") notify((e as Error).message, "error");
     } finally {
+      loadAgents(); // 예산 사용액 갱신
       if (isCurrent()) {
         runRef.current = null;
         setBusy(false);
@@ -304,6 +320,17 @@ export default function ChatApp() {
               </li>
             ))}
           </ul>
+          {budget && budget.limitUsd !== null && budget.level !== "none" && (
+            <div className="mt-3">
+              <BudgetMeter spentUsd={budget.spentUsd} limitUsd={budget.limitUsd} level={budget.level} compact />
+            </div>
+          )}
+          <button
+            onClick={() => setSettingsOpen(true)}
+            className="mt-3 w-full rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+          >
+            설정 · 사용량
+          </button>
           {storage === "memory" && <p className="mt-2 text-[11px] text-amber-600">DB 미연결 — 서버 재시작 시 기록이 사라집니다</p>}
         </div>
       </aside>
@@ -375,6 +402,7 @@ export default function ChatApp() {
 
         <Composer agents={agents} busy={busy} onSend={send} onStop={() => stopRun(true)} />
       </main>
+      {settingsOpen && <SettingsDialog agents={agents} onClose={() => setSettingsOpen(false)} onChanged={loadAgents} />}
     </div>
   );
 }

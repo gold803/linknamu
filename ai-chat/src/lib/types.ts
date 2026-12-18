@@ -78,6 +78,12 @@ export type Settings = {
   recentMessageCount: number;
   maxOutputTokens: number;
   disabledAgents: AgentId[];
+  /** 월간 API 예산 (USD). null 이면 제한 없음 */
+  monthlyBudgetUsd: number | null;
+  /** 이 비율(%) 이상 사용 시 경고 */
+  warnAtPercent: number;
+  /** 가격 미확인 모델 호출 시 처리 */
+  unknownPricePolicy: "warn" | "block";
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -88,6 +94,24 @@ export const DEFAULT_SETTINGS: Settings = {
   recentMessageCount: 12,
   maxOutputTokens: 600,
   disabledAgents: [],
+  monthlyBudgetUsd: 20,
+  warnAtPercent: 80,
+  unknownPricePolicy: "warn",
+};
+
+export type Provider = UsageRecord["provider"];
+
+/** 모델 단가 (USD / 100만 토큰). 코드에 고정하지 않고 저장소에서 관리 */
+export type PriceEntry = {
+  provider: Provider;
+  model: string;
+  inputPerMTok: number | null;
+  cachedInputPerMTok: number | null;
+  outputPerMTok: number | null;
+  /** 사용자가 공식 가격 페이지에서 확인했는지 */
+  verified: boolean;
+  sourceUrl?: string;
+  checkedAt?: string;
 };
 
 /** 클라이언트에 노출 가능한 참가자 정보 */

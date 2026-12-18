@@ -400,5 +400,5 @@ settings   { _id: "global", maxAiTurns: 6, maxApiCalls: 14, maxConsecutiveSameAg
 ## 17. 진행 상황
 - [x] Phase 2 기본 시스템 — 채팅 UI, 저장소(MongoDB/메모리), 어댑터 3종 + Mock, 접근 보호
 - [x] Phase 3 대화 시스템 — 멘션, 라우터, 판단 헤더, 가드레일, 맥락·요약 (Mock 테스트 30개 통과)
-- [ ] Phase 4 비용 관리 — 가격 설정, 비용 계산, 월 예산 $20, 설정·사용량 화면
+- [x] Phase 4 비용 관리 — 가격 설정(DB, 기본 확인 필요), 호출 전 비용 추정, 월 예산 $20 차단·80% 경고, 미확인 가격 경고, 설정·사용량 화면 (테스트 45개 통과)
 - [ ] Phase 5 검증 — 실제 API 소량 테스트 (사용자 승인 후)

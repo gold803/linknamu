@@ -29,6 +29,17 @@ npm run dev                   # http://localhost:3000
 
 Vercel 배포 시에는 같은 변수를 Project → Settings → Environment Variables 에 입력합니다.
 
+## 비용 관리
+
+사이드바 **설정 · 사용량**에서 확인·변경합니다.
+
+- **API 가격**: 단가는 코드에 넣지 않고 DB에 저장합니다. 처음엔 모두 「확인 필요」 상태이니, 각 공식 가격 페이지에서 확인한 값(USD / 100만 토큰)을 입력하세요. 가격이 없는 모델은 비용 집계에서 빠지고 대화 중 경고가 표시됩니다 (설정에서 「호출 차단」으로 변경 가능).
+- **월 예산**: 기본 $20. 호출 **전에** 최악 비용(입력 전부 + 출력 상한)을 추정해 예산을 넘을 것 같으면 서버가 호출을 막습니다. 80%부터 경고.
+- **사용량**: AI·모델별 입력/캐시/출력 토큰과 비용, 용도별(발언·발언자 선정·요약), 일별, 사용자 메시지당 API 호출 수. 날짜는 한국 시간 기준 (`BILLING_UTC_OFFSET_HOURS`로 변경).
+- **대화 설정**: 메시지당 최대 AI 발언(기본 6), API 호출 한도, AI별 최대 발언, 연속 발언, 응답 길이, 참가 AI on/off.
+
+> 비용은 입력한 단가로 계산한 **추정치**입니다. 실제 청구액은 각 제공자 콘솔에서 확인하세요.
+
 ## 동작 방식
 
 ```
@@ -47,8 +58,9 @@ Vercel 배포 시에는 같은 변수를 Project → Settings → Environment Va
 src/lib/ai/adapters/     제공자별 API 통신 (openai, anthropic, meta, mock)
 src/lib/ai/registry.ts   참가자 ↔ 어댑터 연결 (새 AI 추가 지점)
 src/lib/orchestrator/    대화 조율 (라우터, 판단 파서, 가드레일, 맥락, 요약)
+src/lib/billing/         비용 계산·예산 검사·사용량 집계
 src/lib/store/           저장소 (MongoDB / 메모리)
-src/app/api/             rooms · messages · runs/step(SSE) · runs/abort · agents · auth
+src/app/api/             rooms · messages · runs/step(SSE) · runs/abort · agents · auth · settings · pricing · usage
 src/components/          채팅 UI
 tests/                   단위·엔진 테스트 (Mock 어댑터, 실제 API 호출 없음)
 ```

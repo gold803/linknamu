@@ -1,4 +1,5 @@
 import { getActiveAgents, getRouter } from "@/lib/ai/registry";
+import { BudgetTracker } from "@/lib/billing/budget";
 import { runStep, type StepEvent } from "@/lib/orchestrator/engine";
 import { getStore } from "@/lib/store";
 import { isObjectIdHex } from "@/lib/validate";
@@ -13,7 +14,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   if (!isObjectIdHex(params.id)) return Response.json({ error: "잘못된 ID" }, { status: 400 });
   const store = getStore();
   const settings = await store.getSettings();
-  const deps = { store, settings, agents: getActiveAgents(settings), router: getRouter() };
+  const deps = { store, settings, agents: getActiveAgents(settings), router: getRouter(), budget: await BudgetTracker.load(store, settings) };
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({

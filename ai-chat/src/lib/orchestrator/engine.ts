@@ -2,6 +2,7 @@ import type { AgentId, Intent, Message, Run, Settings } from "../types";
 import type { AgentRuntime, RouterRuntime } from "../ai/registry";
 import { AdapterError, estimateTokens, toAdapterError, type GenerateRequest, type StreamEvent, type Usage } from "../ai/types";
 import type { Store } from "../store/types";
+import type { BudgetTracker } from "../billing/budget";
 import { buildNote, buildSystemPrompt, buildTurns } from "./context";
 import { cleanBody, DecisionStreamParser } from "./decision";
 import { canSpeak, stopReason } from "./guards";
@@ -18,6 +19,7 @@ export type StepEvent =
   | { event: "pass"; agent: AgentId }
   | { event: "discard"; agent: AgentId; reason: string }
   | { event: "error"; agent?: AgentId; message: string }
+  | { event: "warning"; message: string }
   | { event: "next" }
   | { event: "end"; reason: string };
 
@@ -26,6 +28,8 @@ export type EngineDeps = {
   agents: AgentRuntime[];
   router: RouterRuntime | null;
   settings: Settings;
+  /** 월 예산·가격 검사. 없으면 검사하지 않음 (테스트용) */
+  budget?: BudgetTracker;
   /** 재시도 대기 (테스트에서 0으로) */
   retryDelayMs?: number;
 };
@@ -55,6 +59,15 @@ export async function runStep(deps: EngineDeps, runId: string, emit: (e: StepEve
     released = true;
     if (reason !== "aborted") await maybeSummarize(deps, run.roomId).catch((e) => console.error("요약 실패:", (e as Error).message));
     emit({ event: "end", reason });
+  };
+
+  /** 호출 전 예산 검사. 차단되면 false */
+  const gate = (provider: Parameters<BudgetTracker["check"]>[0], model: string, inputText: string, maxOut: number) => {
+    if (!deps.budget) return true;
+    const res = deps.budget.check(provider, model, estimateTokens(inputText), maxOut);
+    for (const w of res.warnings) emit({ event: "warning", message: w });
+    if (!res.allowed) emit({ event: "error", message: res.reason ?? "예산 한도로 호출을 막았습니다." });
+    return res.allowed;
   };
 
   try {
@@ -93,13 +106,14 @@ export async function runStep(deps: EngineDeps, runId: string, emit: (e: StepEve
     if (!speaker) {
       if (eligible.length === 0) return await finish("no_eligible_agent");
       if (deps.router) {
+        const prompt = buildRouterPrompt({ room, messages, run, eligible, turnsLeft });
+        if (!gate(deps.router.adapter.provider, deps.router.model, prompt.system + prompt.user, 200)) return await finish("budget_exceeded");
         emit({ event: "thinking" });
         run.apiCalls++;
         patch.apiCalls = run.apiCalls;
         try {
-          const prompt = buildRouterPrompt({ room, messages, run, eligible, turnsLeft });
           const { result, usage } = await callRouter(deps.router, prompt, eligible, signal);
-          await recordUsage(store, deps.router.adapter.provider, deps.router.model, "router", run, usage, prompt.system + prompt.user, "");
+          await recordUsage(deps, deps.router.adapter.provider, deps.router.model, "router", run, usage, prompt.system + prompt.user, "");
           if (result) {
             if (result.stop || result.candidates.length === 0) return await finish("no_contribution");
             ({ agent: speaker, intent, reason } = result.candidates[0]);
@@ -128,6 +142,8 @@ export async function runStep(deps: EngineDeps, runId: string, emit: (e: StepEve
       messages: buildTurns(agent.id, messages, settings.recentMessageCount, note),
       maxOutputTokens: settings.maxOutputTokens,
     };
+
+    if (!gate(agent.adapter.provider, agent.model, system + JSON.stringify(req.messages), req.maxOutputTokens)) return await finish("budget_exceeded");
 
     emit({ event: "typing", agent: agent.id });
     run.attempted = [...run.attempted, agent.id];
@@ -173,7 +189,7 @@ export async function runStep(deps: EngineDeps, runId: string, emit: (e: StepEve
     signal.removeEventListener("abort", onAbort);
     parser.finish();
 
-    await recordUsage(store, agent.adapter.provider, agent.model, "speak", run, usage, system + JSON.stringify(req.messages), parser.body);
+    await recordUsage(deps, agent.adapter.provider, agent.model, "speak", run, usage, system + JSON.stringify(req.messages), parser.body);
 
     // ── 3. 결과 처리
     if (signal.aborted) {
@@ -257,7 +273,7 @@ function baseMessage(
 }
 
 async function recordUsage(
-  store: Store,
+  deps: EngineDeps,
   provider: Parameters<Store["addUsage"]>[0]["provider"],
   model: string,
   purpose: "speak" | "router" | "summary",
@@ -267,15 +283,19 @@ async function recordUsage(
   outputText: string,
   roomId?: string,
 ) {
-  await store.addUsage({
+  const counts = {
+    inputTokens: usage?.inputTokens ?? estimateTokens(inputText),
+    cachedInputTokens: usage?.cachedInputTokens ?? 0,
+    outputTokens: usage?.outputTokens ?? estimateTokens(outputText),
+  };
+  deps.budget?.add(provider, model, counts);
+  await deps.store.addUsage({
+    ...counts,
     runId: run?.id,
     roomId: run?.roomId ?? roomId,
     provider,
     model,
     purpose,
-    inputTokens: usage?.inputTokens ?? estimateTokens(inputText),
-    cachedInputTokens: usage?.cachedInputTokens ?? 0,
-    outputTokens: usage?.outputTokens ?? estimateTokens(outputText),
     estimated: !usage,
     createdAt: now(),
   });
@@ -287,8 +307,11 @@ async function maybeSummarize(deps: EngineDeps, roomId: string) {
   if (!room) return;
   const messages = await deps.store.listMessages(roomId);
   if (!needsSummary(room, messages, deps.settings.recentMessageCount)) return;
+  // 요약 입력 ≈ 오래된 메시지 원문. 예산을 넘길 수 있으면 요약 생략 (경고 없이)
+  const approx = messages.map((m) => m.content).join("\n").slice(0, 40_000);
+  if (deps.budget && !deps.budget.check(deps.router.adapter.provider, deps.router.model, estimateTokens(approx), 700).allowed) return;
   const res = await summarize(deps.router, room, messages, deps.settings.recentMessageCount);
   if (!res) return;
-  await recordUsage(deps.store, deps.router.adapter.provider, deps.router.model, "summary", null, res.usage, "", "", roomId);
+  await recordUsage(deps, deps.router.adapter.provider, deps.router.model, "summary", null, res.usage, approx, "", roomId);
   if (Object.keys(res.patch).length) await deps.store.updateRoom(roomId, res.patch);
 }

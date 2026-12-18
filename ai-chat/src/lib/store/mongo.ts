@@ -1,5 +1,5 @@
 import { MongoClient, ObjectId, type Db, type Document, type WithId } from "mongodb";
-import type { Message, Room, Run, Settings, UsageRecord } from "../types";
+import type { Message, PriceEntry, Room, Run, Settings, UsageRecord } from "../types";
 import { DEFAULT_SETTINGS } from "../types";
 import type { Store } from "./types";
 
@@ -31,6 +31,7 @@ export class MongoStore implements Store {
       await Promise.all([
         db.collection("messages").createIndex({ roomId: 1, createdAt: 1 }),
         db.collection("runs").createIndex({ roomId: 1, status: 1 }),
+        db.collection("runs").createIndex({ createdAt: 1 }),
         db.collection("usage").createIndex({ createdAt: 1, provider: 1 }),
       ]).catch((e) => console.error("인덱스 생성 실패:", (e as Error).message));
     }
@@ -108,5 +109,28 @@ export class MongoStore implements Store {
     const { _id, ...rest } = doc ?? { _id: "" };
     void _id;
     return { ...DEFAULT_SETTINGS, ...rest };
+  }
+  async saveSettings(patch: Partial<Settings>) {
+    await (await this.db())
+      .collection<{ _id: string }>("settings")
+      .updateOne({ _id: "global" }, { $set: patch }, { upsert: true });
+    return this.getSettings();
+  }
+  async listUsage(from: string, to: string) {
+    const docs = await (await this.db()).collection("usage").find({ createdAt: { $gte: from, $lt: to } }).toArray();
+    return docs.map((d) => toEntity<UsageRecord>(d)!);
+  }
+  async listRuns(from: string, to: string) {
+    const docs = await (await this.db()).collection("runs").find({ createdAt: { $gte: from, $lt: to } }).toArray();
+    return docs.map((d) => toEntity<Run>(d)!);
+  }
+  async listPrices() {
+    const docs = await (await this.db()).collection<{ _id: string } & PriceEntry>("pricing").find().toArray();
+    return docs.map(({ _id, ...p }) => (void _id, p as PriceEntry));
+  }
+  async upsertPrice(p: PriceEntry) {
+    await (await this.db())
+      .collection<{ _id: string }>("pricing")
+      .updateOne({ _id: `${p.provider}:${p.model}` }, { $set: p }, { upsert: true });
   }
 }
